@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::cmp::{max, min};
 use std::iter::{self, zip};
 use std::rc::Rc;
@@ -93,6 +94,12 @@ pub struct ScrollingSpace<W: LayoutElement> {
 
     /// Configurable properties of the layout.
     options: Rc<Options>,
+
+    /// View position on each screen capture render target while windows collapse there.
+    ///
+    /// Captures with collapsed windows have their own camera, which only scrolls as far as the
+    /// visible columns need it to (see `collapse_shifts()`). `None` while nothing collapses.
+    capture_view_pos: Cell<[Option<f64>; RenderTarget::COUNT]>,
 }
 
 niri_render_elements! {
@@ -349,6 +356,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             scale,
             clock,
             options,
+            capture_view_pos: Cell::new([None; RenderTarget::COUNT]),
         }
     }
 
@@ -2972,6 +2980,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .iter()
             .any(|col| col.tiles.iter().any(collapses))
         {
+            // Start the capture camera afresh the next time something collapses.
+            let mut views = self.capture_view_pos.get();
+            views[target as usize] = None;
+            self.capture_view_pos.set(views);
             return None;
         }
 
@@ -2992,26 +3004,58 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let xs: Vec<f64> = self.column_xs(self.data.iter().copied()).collect();
         let span = |idx: usize| xs[idx + 1] - xs[idx];
 
-        // Keep the active column in place so the view stays where the user expects it: columns
-        // to its right move left over hidden columns (including the active one), and columns to
-        // its left move right over hidden columns between them and the active one.
-        let count = self.columns.len();
+        // Lay the capture out as if hidden columns didn't exist: a real X maps to a "collapsed"
+        // X by subtracting however much hidden column width lies to its left.
+        let hidden_before = |x: f64| -> f64 {
+            (0..self.columns.len())
+                .filter(|&idx| col_hidden[idx])
+                .map(|idx| (x - xs[idx]).clamp(0., span(idx)))
+                .sum()
+        };
+        let cxs: Vec<f64> = (0..self.columns.len())
+            .map(|idx| xs[idx] - hidden_before(xs[idx]))
+            .collect();
+
+        // The capture has its own camera. Scrolling the real view past a hidden column must not
+        // move anything on the capture, otherwise viewers could read off that something is
+        // there, and how wide it is, from how far the windows jump. So the capture camera only
+        // moves when the focused (visible) column would otherwise be out of view on the capture,
+        // like the real view does with no hidden windows. Focusing a hidden window doesn't move
+        // it at all.
+        let real_view_pos = self.view_pos();
+        let gaps = self.options.layout.gaps;
+        let area = self.working_area;
+        let mut views = self.capture_view_pos.get();
+        let slot = &mut views[target as usize];
+        // Start out like a fresh workspace: scrolled to the first column. The fitting below then
+        // scrolls only as far as the focused column needs.
+        let mut view = slot.unwrap_or(-gaps - area.loc.x);
+
         let active = self.active_column_idx;
-        let mut col_shift = vec![0.; count];
-        let mut acc = 0.;
-        for idx in active..count {
-            col_shift[idx] = -acc;
-            if col_hidden[idx] {
-                acc += span(idx);
+        if !col_hidden[active] {
+            let x = cxs[active];
+            let w = self.data[active].width;
+            if self.options.layout.center_focused_column == CenterFocusedColumn::Always {
+                view = x + w / 2. - area.loc.x - area.size.w / 2.;
+            } else {
+                // Same as the real view: keep the column in view, preferring its left edge.
+                let right = x + w + gaps - area.loc.x - area.size.w;
+                if view < right {
+                    view = right;
+                }
+                let left = x - gaps - area.loc.x;
+                if view > left {
+                    view = left;
+                }
             }
         }
-        let mut acc = 0.;
-        for idx in (0..active).rev() {
-            col_shift[idx] = acc;
-            if col_hidden[idx] {
-                acc += span(idx);
-            }
-        }
+        *slot = Some(view);
+        self.capture_view_pos.set(views);
+
+        // Shift each column from where it is on screen to where it is on the capture.
+        let col_shift = (0..self.columns.len())
+            .map(|idx| (cxs[idx] - view) - (xs[idx] - real_view_pos))
+            .collect();
 
         // Within a column, tiles below a collapsed tile move up.
         let tile_shift = self

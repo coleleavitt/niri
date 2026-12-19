@@ -4223,25 +4223,50 @@ fn collapsed_column_closes_gap_on_captures() {
         None
     );
 
-    // The active column (2) stays put, the column left of the hidden one moves right into it.
+    // On captures, the columns around the hidden one are drawn next to each other, whichever
+    // column is focused, including the hidden one itself.
     let target = RenderTarget::ScreenCapture;
-    let shift_0 = layout.collapse_shift_for_window(&0, target).unwrap();
-    assert!(shift_0.x > 0., "{shift_0:?}");
-    assert_eq!(shift_0.y, 0.);
-    assert_eq!(
-        layout.collapse_shift_for_window(&2, target),
-        Some(Point::from((0., 0.)))
+    let capture_x = |layout: &Layout<TestWindow>, id: usize| {
+        let real = layout
+            .window_render_geometry(&id)
+            .unwrap()
+            .tile_rect
+            .unwrap()
+            .loc
+            .x;
+        real + layout.collapse_shift_for_window(&id, target).unwrap().x
+    };
+    let capture_gap = |layout: &Layout<TestWindow>| capture_x(layout, 2) - capture_x(layout, 0);
+    let gap = capture_gap(&layout);
+    let width_0 = layout
+        .window_render_geometry(&0)
+        .unwrap()
+        .tile_rect
+        .unwrap()
+        .size
+        .w;
+    assert!(gap > width_0, "{gap} {width_0}");
+    assert!(
+        gap < width_0 + 100.,
+        "column 2 must sit right after column 0: {gap}"
     );
 
-    // With the first column active, the column right of the hidden one moves left instead, by
-    // the same amount.
-    check_ops_on_layout(&mut layout, [Op::FocusColumnFirst, Op::CompleteAnimations]);
-    assert_eq!(
-        layout.collapse_shift_for_window(&0, target),
-        Some(Point::from((0., 0.)))
-    );
-    let shift_2 = layout.collapse_shift_for_window(&2, target).unwrap();
-    assert_eq!(shift_2.x, -shift_0.x);
+    let mut positions = vec![(capture_x(&layout, 0), capture_x(&layout, 2))];
+    for op in [
+        Op::FocusColumnFirst,
+        Op::FocusColumnRight,
+        Op::FocusColumnLast,
+    ] {
+        check_ops_on_layout(&mut layout, [op, Op::CompleteAnimations]);
+        assert_eq!(capture_gap(&layout), gap);
+        positions.push((capture_x(&layout, 0), capture_x(&layout, 2)));
+    }
+
+    // Vertical positions don't change for whole hidden columns.
+    assert_eq!(layout.collapse_shift_for_window(&0, target).unwrap().y, 0.);
+
+    // Going back to the starting focus restores the starting picture.
+    assert_eq!(positions.first(), positions.last());
 
     // "screencast"-only rules don't collapse on other screen captures.
     let mut params = collapsed_window_params(3);
