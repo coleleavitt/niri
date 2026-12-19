@@ -950,6 +950,7 @@ mod tests {
                 xcursor-size 16
                 hide-when-typing
                 hide-after-inactive-ms 3000
+                hide-from-screen-capture
             }
 
             screenshot-path "~/Screenshots/screenshot.png"
@@ -1627,6 +1628,7 @@ mod tests {
                 hide_after_inactive_ms: Some(
                     3000,
                 ),
+                hide_from_screen_capture: true,
             },
             screenshot_path: ScreenshotPath(
                 Some(

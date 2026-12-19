@@ -4208,6 +4208,11 @@ impl Niri {
             return Some(Point::default());
         }
 
+        // cursor { hide-from-screen-capture; }: viewers can't follow the cursor at all.
+        if self.config.borrow().cursor.hide_from_screen_capture {
+            return None;
+        }
+
         let pointer_pos = self
             .tablet_cursor_location
             .unwrap_or_else(|| self.seat.get_pointer().unwrap().current_location());
@@ -4338,6 +4343,11 @@ impl Niri {
         // A window hidden from captures renders as nothing; a lone cursor moving around would
         // still give away what's going on in it.
         if mapped.is_hidden_from_captures() {
+            return None;
+        }
+
+        // cursor { hide-from-screen-capture; }: no cursor on window casts and captures either.
+        if self.config.borrow().cursor.hide_from_screen_capture {
             return None;
         }
 

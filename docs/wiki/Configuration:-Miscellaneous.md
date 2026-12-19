@@ -22,6 +22,7 @@ cursor {
 
     hide-when-typing
     hide-after-inactive-ms 1000
+    hide-from-screen-capture
 }
 
 night-light {
@@ -229,6 +230,22 @@ If set, the cursor will automatically hide once this number of milliseconds pass
 cursor {
     // Hide the cursor after one second of inactivity.
     hide-after-inactive-ms 1000
+}
+```
+
+#### `hide-from-screen-capture`
+
+<sup>Since: next release</sup>
+
+Never draw the cursor (or a drag-and-drop icon) on screencasts and screen captures, so viewers of a screen share can't follow it.
+You still see the cursor normally on your own screen.
+
+This covers screen sharing through either xdg-desktop-portal backend, window casts, screencopy clients like `grim`, and niri's own `screenshot-screen` and `screenshot-window` actions even with `show-pointer`.
+The interactive screenshot UI can still include the cursor.
+
+```kdl
+cursor {
+    hide-from-screen-capture
 }
 ```
 
