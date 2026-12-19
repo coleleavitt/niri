@@ -136,6 +136,7 @@ layer-rule {
 
 Set to `"invisible"` to leave the surface (with its shadow, popups and background effects) out entirely where it is blocked out, instead of drawing a solid black rectangle.
 The default is `"solid"`.
+`"collapse"` works the same as `"invisible"` for layer-shell surfaces, since they aren't part of the scrolling layout.
 See the [`block-out-style` window rule](./Configuration:-Window-Rules.md#block-out-style).
 
 ```kdl

@@ -31,6 +31,12 @@ use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderEleme
 use crate::render_helpers::xray::{Xray, XrayPos};
 use crate::render_helpers::{RenderCtx, RenderTarget};
 use crate::utils::transaction::Transaction;
+
+/// Color of the outline drawn on windows hidden from a running screen capture.
+const CAPTURE_INDICATOR_COLOR: Color = Color::new_unpremul(0.94, 0.33, 0.38, 0.9);
+
+/// Width of the outline drawn on windows hidden from a running screen capture.
+const CAPTURE_INDICATOR_WIDTH: f32 = 3.;
 use crate::utils::{
     baba_is_float_offset, round_logical_in_physical, round_logical_in_physical_max1,
 };
@@ -1121,6 +1127,30 @@ impl<W: LayoutElement> Tile<W> {
             xray_pos,
             &mut |elem| push(elem.into()),
         );
+
+        // While a screen capture that this window is hidden from is running, outline the window
+        // on the user's own screen, so they can tell what viewers don't see.
+        if ctx.target == RenderTarget::Output
+            && self.window.shows_capture_indicator()
+            && BorderRenderElement::has_shader(ctx.renderer)
+        {
+            let size = area.size;
+            let elem = BorderRenderElement::new(
+                size,
+                Rectangle::from_size(size),
+                GradientInterpolation::default(),
+                CAPTURE_INDICATOR_COLOR,
+                CAPTURE_INDICATOR_COLOR,
+                0.,
+                Rectangle::from_size(size),
+                CAPTURE_INDICATOR_WIDTH,
+                radius,
+                scale.x as f32,
+                1.,
+            )
+            .with_location(area.loc);
+            push(elem.into());
+        }
 
         // If we're resizing, try to render a shader, or a fallback.
         let mut pushed_resize = false;

@@ -1587,6 +1587,15 @@ impl<W: LayoutElement> Workspace<W> {
         self.windows().any(|win| win.id() == window)
     }
 
+    /// See [`ScrollingSpace::collapse_shift`].
+    pub fn collapse_shift(
+        &self,
+        window: &W::Id,
+        target: crate::render_helpers::RenderTarget,
+    ) -> Option<Point<f64, Logical>> {
+        self.scrolling.collapse_shift(window, target)
+    }
+
     pub fn find_wl_surface(&self, wl_surface: &WlSurface) -> Option<&W> {
         self.windows().find(|win| win.is_wl_surface(wl_surface))
     }

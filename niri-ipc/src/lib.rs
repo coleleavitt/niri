@@ -1012,6 +1012,21 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         id: Option<u64>,
     },
+    /// Toggle whether a window is hidden from screen captures and screencasts.
+    ///
+    /// Overrides the `block-out-from` window rules until the next toggle. A window without a
+    /// block-out rule is hidden from all screen captures with `block-out-style "invisible"`.
+    #[cfg_attr(
+        feature = "clap",
+        clap(about = "Toggle hiding the focused window from screen captures")
+    )]
+    ToggleWindowBlockOut {
+        /// Id of the window.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
     /// Set the dynamic cast target to a window.
     #[cfg_attr(
         feature = "clap",

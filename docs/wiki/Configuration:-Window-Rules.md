@@ -605,19 +605,37 @@ Controls how a window looks where `block-out-from` hides it.
 - `"solid"` (the default) draws a solid black rectangle in place of the window.
 - `"invisible"` draws nothing at all: the window, its popups, border, focus ring, shadow and background effects are all left out, and so is its thumbnail in the recent windows switcher.
 Whatever is behind the window (usually the wallpaper) shows through instead.
+- `"collapse"` is like `"invisible"`, and on top of that, the other windows in the scrolling layout close the gap the window leaves, so viewers can't tell that anything is missing.
+The focused column stays in place; columns to either side of the hidden one move towards it, and tiles below a hidden tile in a column move up.
 
 ```kdl
 window-rule {
     match app-id=r#"^org\.keepassxc\.KeePassXC$"#
 
-    block-out-from "screencast"
-    block-out-style "invisible"
+    block-out-from "screen-capture"
+    block-out-style "collapse"
 }
 ```
 
+With `"invisible"` and `"collapse"`, niri also hides other traces of the window on the screen captures it is blocked out from:
+
+- The cursor isn't drawn while it is over the window, and neither is a drag-and-drop icon dragged out of it. With `"collapse"`, the cursor moves along with the window under it.
+- In a tabbed column with a hidden tab, the tab indicator isn't drawn.
+- The window's title isn't shared: window lists (the wlr and ext foreign toplevel protocols, `niri msg windows` and the event stream that status bars use) show its app ID as its title instead.
+- It isn't offered in the xdg-desktop-portal-gnome window picker, and requests to capture the window alone (through the ext-image-copy-capture protocol) fail. A dynamic cast that targets it shows nothing, without a cursor.
+
+While a screen capture is running, windows hidden from it get a red outline on your own screen, so you can tell what viewers don't see.
+
+> [!TIP]
+> If you share your screen through xdg-desktop-portal-wlr (`org.freedesktop.impl.portal.ScreenCast=wlr` in `portals.conf`), use `block-out-from "screen-capture"`.
+> That portal uses the screencopy protocol, which counts as a screen capture rather than a screencast.
+
 > [!NOTE]
-> An invisible window still takes up its space in the layout, so viewers will see an empty gap where a tiled window is.
-> In a tabbed column, its tab indicator is still drawn.
+> With `"invisible"`, the window still takes up its space in the layout, so viewers will see an empty gap where a tiled window is.
+> With `"collapse"`, windows are drawn in different places on the capture than on your screen, so remote control through the captured image (for example, a remote desktop session) won't line up while a window is collapsed.
+> Floating windows don't affect the layout of other windows, so they never leave a gap.
+
+You can also hide or show a window at runtime with the [`toggle-window-block-out`](./Configuration:-Key-Bindings.md#toggle-window-block-out) action.
 
 #### `on-xdg-activate`
 

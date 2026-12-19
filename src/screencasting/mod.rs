@@ -609,9 +609,14 @@ impl Niri {
                     // happily appear anywhere outside the output video source in OBS.
                     if output_geo.contains(pointer_loc) {
                         pointer_pos = pointer_loc - output_geo.loc;
-                        self.render_pointer(renderer, output, &mut |elem| {
-                            elements.push(elem.into())
-                        });
+                        let shift = self.render_pointer_for_target(
+                            renderer,
+                            output,
+                            RenderTarget::Screencast,
+                            &mut |elem| elements.push(elem.into()),
+                        );
+                        // Keep the cursor metadata in line with a collapse-shifted cursor.
+                        pointer_pos += shift.unwrap_or_default();
                     }
                 }
 

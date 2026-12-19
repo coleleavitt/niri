@@ -349,6 +349,24 @@ binds {
 }
 ```
 
+#### `toggle-window-block-out`
+
+<sup>Since: next release</sup>
+
+Toggle whether the focused window is hidden from screen captures, overriding its [`block-out-from`](./Configuration:-Window-Rules.md#block-out-from) window rules.
+
+A window without a `block-out-from` rule is hidden from all screen captures and screencasts as with `block-out-style "invisible"`, or with its own `block-out-style` if it has one other than `"solid"`.
+A window that is blocked out is shown again.
+The override lasts until you toggle it again or the window closes.
+
+```kdl
+binds {
+    Mod+Shift+H { toggle-window-block-out; }
+}
+```
+
+From the command line, `niri msg action toggle-window-block-out --id <ID>` works on any window.
+
 #### `revoke-virtual-input`, `toggle-virtual-input-blocked`
 
 <sup>Since: next release</sup>

@@ -575,9 +575,10 @@ fn make_ipc_window(
     workspace_id: Option<WorkspaceId>,
     layout: WindowLayout,
 ) -> niri_ipc::Window {
+    let title = mapped.public_title();
     with_toplevel_role(mapped.toplevel(), |role| niri_ipc::Window {
         id: mapped.id().get(),
-        title: role.title.clone(),
+        title,
         app_id: role.app_id.clone(),
         pid: mapped.credentials().map(|c| c.pid),
         workspace_id: workspace_id.map(|id| id.get()),
@@ -779,9 +780,8 @@ impl State {
             let mut changed =
                 ipc_win.workspace_id != workspace_id || ipc_win.is_floating != mapped.is_floating();
 
-            changed |= with_toplevel_role(mapped.toplevel(), |role| {
-                ipc_win.title != role.title || ipc_win.app_id != role.app_id
-            });
+            changed |= ipc_win.title != mapped.public_title();
+            changed |= with_toplevel_role(mapped.toplevel(), |role| ipc_win.app_id != role.app_id);
 
             if changed {
                 let window = make_ipc_window(mapped, ws_id, window_layout);

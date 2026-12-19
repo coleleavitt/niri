@@ -103,6 +103,17 @@ pub struct Mapped {
     /// Whether this window should ignore opacity set through window rules.
     ignore_opacity_window_rule: bool,
 
+    /// Runtime override of the block-out window rules (toggle-window-block-out).
+    ///
+    /// `Some(true)` blocks the window out from all screen captures, `Some(false)` stops blocking
+    /// it out, `None` uses the window rules as is.
+    block_out_override: Option<bool>,
+
+    /// Whether to draw the "hidden from screen capture" indicator on the output.
+    ///
+    /// Set while a screen capture is running and this window is hidden from it.
+    show_capture_indicator: bool,
+
     /// Buffer to draw instead of the window when it should be blocked out.
     block_out_buffer: RefCell<SolidColorBuffer>,
 
@@ -291,6 +302,8 @@ impl Mapped {
             is_floating: false,
             is_window_cast_target: false,
             ignore_opacity_window_rule: false,
+            block_out_override: None,
+            show_capture_indicator: false,
             block_out_buffer: RefCell::new(SolidColorBuffer::new((0., 0.), [0., 0., 0., 1.])),
             blur_config: config.blur,
             animate_next_configure: false,
@@ -324,7 +337,9 @@ impl Mapped {
     pub fn recompute_window_rules(&mut self, rules: &[WindowRule], is_at_startup: bool) -> bool {
         self.need_to_recompute_rules = false;
 
-        let new_rules = ResolvedWindowRules::compute(rules, WindowRef::Mapped(self), is_at_startup);
+        let mut new_rules =
+            ResolvedWindowRules::compute(rules, WindowRef::Mapped(self), is_at_startup);
+        apply_block_out_override(&mut new_rules, self.block_out_override);
         if new_rules == self.rules {
             return false;
         }
@@ -385,6 +400,54 @@ impl Mapped {
 
     pub fn toggle_ignore_opacity_window_rule(&mut self) {
         self.ignore_opacity_window_rule = !self.ignore_opacity_window_rule;
+    }
+
+    /// Toggles whether this window is blocked out from screen captures, overriding the rules.
+    ///
+    /// Returns whether the window is now blocked out.
+    pub fn toggle_block_out(&mut self) -> bool {
+        let block_out = self.rules.block_out_from.is_none();
+        self.block_out_override = Some(block_out);
+        apply_block_out_override(&mut self.rules, self.block_out_override);
+        block_out
+    }
+
+    /// Whether this window is hidden (rather than drawn as a solid rectangle) on some screen
+    /// captures.
+    ///
+    /// Such windows also have their titles withheld from window lists, since those lists are what
+    /// screen-share pickers and status bars (which end up on screen captures) show.
+    pub fn is_hidden_from_captures(&self) -> bool {
+        self.rules.block_out_from.is_some()
+            && self.rules.block_out_style != niri_config::BlockOutStyle::Solid
+    }
+
+    /// Whether this window is hidden on this render target.
+    pub fn is_hidden_on(&self, target: RenderTarget) -> bool {
+        target.should_hide(self.rules.block_out_from, self.rules.block_out_style)
+    }
+
+    /// The title to show in window lists (foreign toplevel, IPC, D-Bus).
+    pub fn public_title(&self) -> Option<String> {
+        with_toplevel_role(self.toplevel(), |role| {
+            if self.is_hidden_from_captures() {
+                // Fall back to the app ID so that the window can still be told apart, without
+                // revealing what it shows.
+                Some(role.app_id.clone().unwrap_or_default())
+            } else {
+                role.title.clone()
+            }
+        })
+    }
+
+    /// Updates whether a screen capture that this window is hidden from is running.
+    ///
+    /// Returns whether the indicator visibility changed.
+    pub fn set_capture_active(&mut self, active: bool) -> bool {
+        let show = active && self.is_hidden_from_captures();
+        let changed = self.show_capture_indicator != show;
+        self.show_capture_indicator = show;
+        changed
     }
 
     pub fn set_is_focused(&mut self, is_focused: bool) {
@@ -1231,6 +1294,10 @@ impl LayoutElement for Mapped {
         self.ignore_opacity_window_rule
     }
 
+    fn shows_capture_indicator(&self) -> bool {
+        self.show_capture_indicator
+    }
+
     fn requested_size(&self) -> Option<Size<i32, Logical>> {
         self.toplevel().with_pending_state(|state| state.size)
     }
@@ -1440,5 +1507,23 @@ impl LayoutElement for Mapped {
                 true
             }
         });
+    }
+}
+
+/// Applies the toggle-window-block-out override on top of the resolved window rules.
+fn apply_block_out_override(rules: &mut ResolvedWindowRules, block_out_override: Option<bool>) {
+    match block_out_override {
+        None => (),
+        Some(false) => rules.block_out_from = None,
+        Some(true) => {
+            if rules.block_out_from.is_none() {
+                // Hide from everything except the user's own screen, which also covers
+                // screencopy-based screen sharing (xdg-desktop-portal-wlr).
+                rules.block_out_from = Some(niri_config::BlockOutFrom::ScreenCapture);
+                if rules.block_out_style == niri_config::BlockOutStyle::Solid {
+                    rules.block_out_style = niri_config::BlockOutStyle::Invisible;
+                }
+            }
+        }
     }
 }

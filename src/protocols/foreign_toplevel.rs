@@ -131,6 +131,8 @@ pub fn refresh(state: &mut State) {
     state.niri.layout.with_windows(|mapped, output, _, _| {
         let toplevel = mapped.toplevel();
         let wl_surface = toplevel.wl_surface();
+        // Computed outside of the role lock below, since it takes the lock itself.
+        let title = mapped.public_title();
         with_toplevel_role_and_current(toplevel, |role, cur| {
             let Some(cur) = cur else {
                 error!("mapped must have had initial commit");
@@ -138,12 +140,13 @@ pub fn refresh(state: &mut State) {
             };
 
             if state.niri.keyboard_focus.surface() == Some(wl_surface) {
-                focused = Some((mapped.id(), mapped.window.clone(), output.cloned()));
+                focused = Some((mapped.id(), mapped.window.clone(), output.cloned(), title));
             } else {
                 refresh_toplevel(
                     protocol_state,
                     wl_surface,
                     mapped.id(),
+                    title,
                     role,
                     cur,
                     output,
@@ -154,7 +157,7 @@ pub fn refresh(state: &mut State) {
     });
 
     // Finally, refresh the focused window.
-    if let Some((identifier, window, output)) = focused {
+    if let Some((identifier, window, output, title)) = focused {
         let toplevel = window.toplevel().expect("no X11 support");
         let wl_surface = toplevel.wl_surface();
         with_toplevel_role_and_current(toplevel, |role, cur| {
@@ -167,6 +170,7 @@ pub fn refresh(state: &mut State) {
                 protocol_state,
                 wl_surface,
                 identifier,
+                title,
                 role,
                 cur,
                 output.as_ref(),
@@ -201,10 +205,13 @@ pub fn on_output_bound(state: &mut State, output: &Output, wl_output: &WlOutput)
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn refresh_toplevel(
     protocol_state: &mut ForeignToplevelManagerState,
     wl_surface: &WlSurface,
     identifier: MappedId,
+    // The title to advertise, which may differ from the real one for hidden windows.
+    title: Option<String>,
     role: &XdgToplevelSurfaceRoleAttributes,
     current: &ToplevelState,
     output: Option<&Output>,
@@ -218,9 +225,9 @@ fn refresh_toplevel(
             let data = entry.into_mut();
 
             let mut new_title = None;
-            if data.title != role.title {
-                data.title.clone_from(&role.title);
-                new_title = role.title.as_deref();
+            if data.title != title {
+                data.title = title;
+                new_title = data.title.as_deref();
 
                 if new_title.is_none() {
                     error!("toplevel title changed to None");
@@ -302,7 +309,7 @@ fn refresh_toplevel(
             // New window, start tracking it.
             let mut data = ToplevelData {
                 identifier,
-                title: role.title.clone(),
+                title,
                 app_id: role.app_id.clone(),
                 states,
                 output: output.cloned(),

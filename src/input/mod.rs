@@ -2273,6 +2273,29 @@ impl State {
                     }
                 }
             }
+            Action::ToggleWindowBlockOut => {
+                let active_window = self
+                    .niri
+                    .layout
+                    .active_workspace_mut()
+                    .and_then(|ws| ws.active_window_mut());
+                if let Some(window) = active_window {
+                    window.toggle_block_out();
+                    // Titles in window lists depend on the block-out state.
+                    self.niri.queue_redraw_all();
+                }
+            }
+            Action::ToggleWindowBlockOutById(id) => {
+                let window = self
+                    .niri
+                    .layout
+                    .workspaces_mut()
+                    .find_map(|ws| ws.windows_mut().find(|w| w.id().get() == id));
+                if let Some(window) = window {
+                    window.toggle_block_out();
+                    self.niri.queue_redraw_all();
+                }
+            }
             Action::SetDynamicCastWindow => {
                 let id = self
                     .niri

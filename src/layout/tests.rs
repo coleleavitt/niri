@@ -4185,3 +4185,111 @@ fn window_render_geometry_fullscreen() {
     assert_eq!(geo.tile_rect, Some(rect(0., 0., 1280., 720.)));
     assert_eq!(geo.window_rect, Some(rect(0., 0., 1280., 720.)));
 }
+
+fn collapsed_window_params(id: usize) -> TestWindowParams {
+    let mut params = TestWindowParams::new(id);
+    params.rules = Some(ResolvedWindowRules {
+        block_out_from: Some(niri_config::BlockOutFrom::ScreenCapture),
+        block_out_style: niri_config::BlockOutStyle::Collapse,
+        ..Default::default()
+    });
+    params
+}
+
+#[test]
+fn collapsed_column_closes_gap_on_captures() {
+    use crate::render_helpers::RenderTarget;
+
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(0),
+        },
+        Op::AddWindow {
+            params: collapsed_window_params(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::Communicate(0),
+        Op::Communicate(1),
+        Op::Communicate(2),
+        Op::CompleteAnimations,
+    ]);
+
+    // Nothing moves on the user's own screen.
+    assert_eq!(
+        layout.collapse_shift_for_window(&0, RenderTarget::Output),
+        None
+    );
+
+    // The active column (2) stays put, the column left of the hidden one moves right into it.
+    let target = RenderTarget::ScreenCapture;
+    let shift_0 = layout.collapse_shift_for_window(&0, target).unwrap();
+    assert!(shift_0.x > 0., "{shift_0:?}");
+    assert_eq!(shift_0.y, 0.);
+    assert_eq!(
+        layout.collapse_shift_for_window(&2, target),
+        Some(Point::from((0., 0.)))
+    );
+
+    // With the first column active, the column right of the hidden one moves left instead, by
+    // the same amount.
+    check_ops_on_layout(&mut layout, [Op::FocusColumnFirst, Op::CompleteAnimations]);
+    assert_eq!(
+        layout.collapse_shift_for_window(&0, target),
+        Some(Point::from((0., 0.)))
+    );
+    let shift_2 = layout.collapse_shift_for_window(&2, target).unwrap();
+    assert_eq!(shift_2.x, -shift_0.x);
+
+    // "screencast"-only rules don't collapse on other screen captures.
+    let mut params = collapsed_window_params(3);
+    params.rules.as_mut().unwrap().block_out_from = Some(niri_config::BlockOutFrom::Screencast);
+    let layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(0),
+        },
+        Op::AddWindow { params },
+        Op::CompleteAnimations,
+    ]);
+    assert_eq!(layout.collapse_shift_for_window(&0, target), None);
+    assert!(layout
+        .collapse_shift_for_window(&0, RenderTarget::Screencast)
+        .is_some());
+}
+
+#[test]
+fn collapsed_tile_closes_gap_in_column() {
+    use crate::render_helpers::RenderTarget;
+
+    let layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(0),
+        },
+        Op::AddWindow {
+            params: collapsed_window_params(1),
+        },
+        Op::ConsumeOrExpelWindowLeft { id: None },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+        Op::ConsumeOrExpelWindowLeft { id: None },
+        Op::Communicate(0),
+        Op::Communicate(1),
+        Op::Communicate(2),
+        Op::CompleteAnimations,
+    ]);
+
+    let target = RenderTarget::ScreenCapture;
+    // The tile above the hidden one stays, the one below moves up.
+    assert_eq!(
+        layout.collapse_shift_for_window(&0, target),
+        Some(Point::from((0., 0.)))
+    );
+    let shift_2 = layout.collapse_shift_for_window(&2, target).unwrap();
+    assert_eq!(shift_2.x, 0.);
+    assert!(shift_2.y < 0., "{shift_2:?}");
+}

@@ -384,6 +384,8 @@ window-rule {
     // Uncomment this to hide them completely (including borders and shadows)
     // instead of drawing a black rectangle in their place.
     // block-out-style "invisible"
+    // Or this to also close the gap they leave in the layout.
+    // block-out-style "collapse"
 }
 
 // Example: enable rounded corners for all windows.

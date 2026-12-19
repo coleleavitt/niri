@@ -818,6 +818,17 @@ impl ToplevelImageCaptureSourceHandler for State {
     ) {
         let state = &self.niri.foreign_toplevel_state;
         if let Some(id) = state.window_id_for_ext_handle(toplevel) {
+            // Refuse to capture windows hidden from screen captures: leaving the source
+            // unresolved makes capture sessions on it fail.
+            let hidden = self
+                .niri
+                .layout
+                .windows()
+                .any(|(_, mapped)| mapped.id() == id && mapped.is_hidden_from_captures());
+            if hidden {
+                return;
+            }
+
             source
                 .user_data()
                 .insert_if_missing(|| ImageCaptureTarget::Window(id));

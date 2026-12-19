@@ -132,7 +132,21 @@ impl RenderTarget {
         block_out_from: Option<BlockOutFrom>,
         block_out_style: BlockOutStyle,
     ) -> bool {
-        block_out_style == BlockOutStyle::Invisible && self.should_block_out(block_out_from)
+        block_out_style != BlockOutStyle::Solid && self.should_block_out(block_out_from)
+    }
+
+    /// Whether a blocked-out window should also give up its space in the layout for this target.
+    pub fn should_collapse(
+        self,
+        block_out_from: Option<BlockOutFrom>,
+        block_out_style: BlockOutStyle,
+    ) -> bool {
+        block_out_style == BlockOutStyle::Collapse && self.should_block_out(block_out_from)
+    }
+
+    /// Whether this target is some kind of screen capture.
+    pub fn is_capture(self) -> bool {
+        self != RenderTarget::Output
     }
 }
 

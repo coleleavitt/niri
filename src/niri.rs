@@ -452,7 +452,15 @@ pub struct Niri {
 
     #[cfg(feature = "xdp-gnome-screencast")]
     pub casting: Screencasting,
+
+    /// When something last rendered a screen capture (screencopy, screenshot, cast frame).
+    pub last_capture_time: Cell<Option<Duration>>,
+    /// Whether the timer that clears the capture indicator is running.
+    pub capture_indicator_timer_armed: Cell<bool>,
 }
+
+/// How long after the last captured frame a screen capture still counts as running.
+const CAPTURE_ACTIVE_TIMEOUT: Duration = Duration::from_millis(1500);
 
 smithay::delegate_dispatch2!(State);
 
@@ -2470,6 +2478,11 @@ impl State {
         );
 
         self.niri.layout.with_windows(|mapped, _, _, _| {
+            // Don't offer hidden windows in the screen-share window picker at all.
+            if mapped.is_hidden_from_captures() {
+                return;
+            }
+
             let id = mapped.id().get();
             let props = with_toplevel_role(mapped.toplevel(), |role| {
                 gnome_shell_introspect::WindowProperties {
@@ -2977,6 +2990,9 @@ impl Niri {
 
             #[cfg(feature = "xdp-gnome-screencast")]
             casting: screencasting,
+
+            last_capture_time: Cell::new(None),
+            capture_indicator_timer_armed: Cell::new(false),
         };
 
         niri.reset_pointer_inactivity_timer();
@@ -4170,6 +4186,72 @@ impl Niri {
         output: &Output,
         push: &mut dyn FnMut(PointerRenderElements<R>),
     ) {
+        self.render_pointer_inner(renderer, output, true, Point::default(), push);
+    }
+
+    /// Renders the pointer for a whole-output render target.
+    ///
+    /// On screen captures, this leaves out the cursor while it is over a window hidden from that
+    /// capture, and the drag-and-drop icon while it comes from such a window. It also moves the
+    /// cursor along with the window under it when hidden windows collapse their space.
+    ///
+    /// Returns how far the cursor was moved, or `None` if it was left out.
+    pub fn render_pointer_for_target<R: NiriRenderer>(
+        &self,
+        renderer: &mut R,
+        output: &Output,
+        target: RenderTarget,
+        push: &mut dyn FnMut(PointerRenderElements<R>),
+    ) -> Option<Point<f64, Logical>> {
+        if !target.is_capture() {
+            self.render_pointer(renderer, output, push);
+            return Some(Point::default());
+        }
+
+        let pointer_pos = self
+            .tablet_cursor_location
+            .unwrap_or_else(|| self.seat.get_pointer().unwrap().current_location());
+        let under = self.window_under(pointer_pos);
+        if under.is_some_and(|mapped| mapped.is_hidden_on(target)) {
+            return None;
+        }
+
+        let shift = under
+            .and_then(|mapped| {
+                self.layout
+                    .collapse_shift_for_window(&mapped.window, target)
+            })
+            .unwrap_or_default();
+
+        let include_dnd = !self.dnd_icon_is_from_hidden_window(target);
+        self.render_pointer_inner(renderer, output, include_dnd, shift, push);
+        Some(shift)
+    }
+
+    /// Whether the drag-and-drop icon belongs to a client with a window hidden on this target.
+    fn dnd_icon_is_from_hidden_window(&self, target: RenderTarget) -> bool {
+        let Some(client) = self
+            .dnd_icon
+            .as_ref()
+            .and_then(|icon| icon.surface.client())
+        else {
+            return false;
+        };
+
+        self.layout.windows().any(|(_, mapped)| {
+            mapped.is_hidden_on(target)
+                && mapped.toplevel().wl_surface().client().as_ref() == Some(&client)
+        })
+    }
+
+    fn render_pointer_inner<R: NiriRenderer>(
+        &self,
+        renderer: &mut R,
+        output: &Output,
+        include_dnd: bool,
+        shift: Point<f64, Logical>,
+        push: &mut dyn FnMut(PointerRenderElements<R>),
+    ) {
         let _span = tracy_client::span!("Niri::render_pointer");
         let output_scale = output.current_scale();
         let output_pos = self.global_space.output_geometry(output).unwrap().loc;
@@ -4178,7 +4260,7 @@ impl Niri {
         let pointer_pos = self
             .tablet_cursor_location
             .unwrap_or_else(|| self.seat.get_pointer().unwrap().current_location());
-        let pointer_pos = pointer_pos - output_pos.to_f64();
+        let pointer_pos = pointer_pos - output_pos.to_f64() + shift;
 
         // Get the render cursor to draw.
         let cursor_scale = output_scale.integer_scale();
@@ -4230,7 +4312,7 @@ impl Niri {
             }
         }
 
-        if let Some(dnd_icon) = self.dnd_icon.as_ref() {
+        if let Some(dnd_icon) = self.dnd_icon.as_ref().filter(|_| include_dnd) {
             let pointer_pos =
                 (pointer_pos + dnd_icon.offset.to_f64()).to_physical_precise_round(output_scale);
             push_elements_from_surface_tree(
@@ -4253,6 +4335,12 @@ impl Niri {
         &self,
         mapped: &Mapped,
     ) -> Option<(Point<f64, Logical>, Point<f64, Logical>)> {
+        // A window hidden from captures renders as nothing; a lone cursor moving around would
+        // still give away what's going on in it.
+        if mapped.is_hidden_from_captures() {
+            return None;
+        }
+
         // Tablet cursor.
         if let Some(tablet_pos) = self.tablet_cursor_location {
             let contents = self.contents_under(tablet_pos);
@@ -4495,8 +4583,60 @@ impl Niri {
         drop(config);
     }
 
+    /// Records that a screen capture frame was just rendered.
+    ///
+    /// Keeps the "hidden from screen capture" indicator up, and makes sure it goes away once
+    /// captures stop.
+    pub fn note_capture(&self) {
+        self.last_capture_time.set(Some(get_monotonic_time()));
+
+        if self.capture_indicator_timer_armed.replace(true) {
+            return;
+        }
+
+        let res = self.event_loop.insert_source(
+            Timer::from_duration(CAPTURE_ACTIVE_TIMEOUT),
+            |_, _, state| {
+                if state.niri.is_capture_active() {
+                    TimeoutAction::ToDuration(CAPTURE_ACTIVE_TIMEOUT)
+                } else {
+                    state.niri.capture_indicator_timer_armed.set(false);
+                    // Wakes up the loop so that refresh_window_rules() clears the indicator.
+                    state.niri.queue_redraw_all();
+                    TimeoutAction::Drop
+                }
+            },
+        );
+        if let Err(err) = res {
+            warn!("error inserting capture indicator timer: {err:?}");
+            self.capture_indicator_timer_armed.set(false);
+        }
+    }
+
+    /// Whether some screen capture is currently running.
+    pub fn is_capture_active(&self) -> bool {
+        #[cfg(feature = "xdp-gnome-screencast")]
+        if self.casting.casts.iter().any(|cast| cast.is_active()) {
+            return true;
+        }
+
+        self.last_capture_time
+            .get()
+            .is_some_and(|time| get_monotonic_time().saturating_sub(time) < CAPTURE_ACTIVE_TIMEOUT)
+    }
+
     pub fn refresh_window_rules(&mut self) {
         let _span = tracy_client::span!("Niri::refresh_window_rules");
+
+        // Show or hide the "hidden from screen capture" indicators.
+        let capture_active = self.is_capture_active();
+        let mut indicator_changed = false;
+        self.layout.with_windows_mut(|mapped, _output| {
+            indicator_changed |= mapped.set_capture_active(capture_active);
+        });
+        if indicator_changed {
+            self.queue_redraw_all();
+        }
 
         let config = self.config.borrow();
         let window_rules = &config.window_rules;
@@ -4649,6 +4789,10 @@ impl Niri {
     ) {
         let _span = tracy_client::span!("Niri::render");
 
+        if ctx.target.is_capture() {
+            self.note_capture();
+        }
+
         if ctx.target == RenderTarget::Output {
             if let Some(preview) = self.config.borrow().debug.preview_render {
                 ctx.target = match preview {
@@ -4691,7 +4835,9 @@ impl Niri {
 
         // The pointer goes on the top.
         if include_pointer && self.pointer_visibility.is_visible() {
-            self.render_pointer(ctx.renderer, output, &mut |elem| push(elem.into()));
+            let _ = self.render_pointer_for_target(ctx.renderer, output, ctx.target, &mut |elem| {
+                push(elem.into())
+            });
         }
 
         if ctx.target == RenderTarget::Output {
@@ -6182,6 +6328,8 @@ impl Niri {
         mapped: &Mapped,
         show_pointer: bool,
     ) -> (Vec<WindowScreenshotRenderElement<GlesRenderer>>, usize) {
+        self.note_capture();
+
         let scale = Scale::from(output.current_scale().fractional_scale());
         let alpha =
             if mapped.sizing_mode().is_fullscreen() || mapped.is_ignoring_opacity_window_rule() {

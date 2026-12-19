@@ -22,7 +22,7 @@ use crate::layout::{RenderLayer, SizingMode};
 use crate::niri_render_elements;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::xray::XrayPos;
-use crate::render_helpers::RenderCtx;
+use crate::render_helpers::{RenderCtx, RenderTarget};
 use crate::utils::id::IdCounter;
 use crate::utils::transaction::{Transaction, TransactionBlocker};
 use crate::utils::ResizeEdge;
@@ -144,6 +144,18 @@ pub(super) struct ViewGesture {
 }
 
 static COLUMN_ID_COUNTER: IdCounter = IdCounter::new();
+
+/// How far to move columns and tiles on a render target so that windows with
+/// `block-out-style "collapse"` leave no gap behind.
+#[derive(Debug)]
+struct CollapseShifts {
+    /// Horizontal shift per column index.
+    col_shift: Vec<f64>,
+    /// Whether the whole column collapses (is not drawn), per column index.
+    col_hidden: Vec<bool>,
+    /// Vertical shift per column index and tile index.
+    tile_shift: Vec<Vec<f64>>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ColumnId(u64);
@@ -2943,6 +2955,114 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .is_fullscreen()
     }
 
+    /// Computes the shifts that close the gaps of collapsed windows on this target.
+    ///
+    /// Returns `None` when nothing collapses, which is the common case.
+    fn collapse_shifts(&self, target: RenderTarget) -> Option<CollapseShifts> {
+        if !target.is_capture() {
+            return None;
+        }
+
+        let collapses = |tile: &Tile<W>| {
+            let rules = tile.window().rules();
+            target.should_collapse(rules.block_out_from, rules.block_out_style)
+        };
+        if !self
+            .columns
+            .iter()
+            .any(|col| col.tiles.iter().any(collapses))
+        {
+            return None;
+        }
+
+        let col_hidden: Vec<bool> = self
+            .columns
+            .iter()
+            .map(|col| {
+                if col.display_mode == ColumnDisplay::Tabbed {
+                    // A tabbed column only shows its active tile.
+                    collapses(&col.tiles[col.active_tile_idx])
+                } else {
+                    col.tiles.iter().all(collapses)
+                }
+            })
+            .collect();
+
+        // One more X than columns: the end of the last column.
+        let xs: Vec<f64> = self.column_xs(self.data.iter().copied()).collect();
+        let span = |idx: usize| xs[idx + 1] - xs[idx];
+
+        // Keep the active column in place so the view stays where the user expects it: columns
+        // to its right move left over hidden columns (including the active one), and columns to
+        // its left move right over hidden columns between them and the active one.
+        let count = self.columns.len();
+        let active = self.active_column_idx;
+        let mut col_shift = vec![0.; count];
+        let mut acc = 0.;
+        for idx in active..count {
+            col_shift[idx] = -acc;
+            if col_hidden[idx] {
+                acc += span(idx);
+            }
+        }
+        let mut acc = 0.;
+        for idx in (0..active).rev() {
+            col_shift[idx] = acc;
+            if col_hidden[idx] {
+                acc += span(idx);
+            }
+        }
+
+        // Within a column, tiles below a collapsed tile move up.
+        let tile_shift = self
+            .columns
+            .iter()
+            .map(|col| {
+                if col.display_mode == ColumnDisplay::Tabbed {
+                    return vec![0.; col.tiles.len()];
+                }
+
+                let ys: Vec<f64> = col.tile_offsets().map(|pos| pos.y).collect();
+                let mut acc = 0.;
+                col.tiles
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, tile)| {
+                        let shift = -acc;
+                        if collapses(tile) {
+                            acc += ys[idx + 1] - ys[idx];
+                        }
+                        shift
+                    })
+                    .collect()
+            })
+            .collect();
+
+        Some(CollapseShifts {
+            col_shift,
+            col_hidden,
+            tile_shift,
+        })
+    }
+
+    /// Where a window is drawn on this target relative to where it really is, due to collapsed
+    /// windows.
+    ///
+    /// Returns `None` if the window isn't in this space or nothing collapses.
+    pub fn collapse_shift(&self, id: &W::Id, target: RenderTarget) -> Option<Point<f64, Logical>> {
+        let shifts = self.collapse_shifts(target)?;
+        for (col_idx, col) in self.columns.iter().enumerate() {
+            for (tile_idx, tile) in col.tiles.iter().enumerate() {
+                if tile.window().id() == id {
+                    let x = shifts.col_shift[col_idx];
+                    let y = shifts.tile_shift[col_idx][tile_idx];
+                    return Some(Point::from((x, y)));
+                }
+            }
+        }
+        None
+    }
+
     pub fn render<R: NiriRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
@@ -2952,6 +3072,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         push: &mut dyn FnMut(ScrollingSpaceRenderElement<R>),
     ) {
         let scale = Scale::from(self.scale);
+        let shifts = self.collapse_shifts(ctx.target);
 
         // Draw the closing windows on top of the other windows.
         if layer.is_normal() {
@@ -2969,23 +3090,54 @@ impl<W: LayoutElement> ScrollingSpace<W> {
 
         let mut first = true;
 
+        // Column indices in render order, matching columns_in_render_order().
+        let count = self.columns.len();
+        let active = self.active_column_idx;
+        let col_order = iter::once(active).chain(0..active).chain(active + 1..count);
+
         // This matches self.tiles_with_render_positions().
-        for (col, col_pos) in self.columns_with_render_positions() {
+        for ((col, mut col_pos), col_idx) in zip(self.columns_with_render_positions(), col_order) {
             // Skip columns belonging to a different render layer.
             if layer.is_normal() == col.is_moving_between_workspaces() {
                 first = false;
                 continue;
             }
 
-            // Draw the tab indicator on top.
-            {
+            if let Some(shifts) = &shifts {
+                if shifts.col_hidden[col_idx] {
+                    first = false;
+                    continue;
+                }
+                col_pos.x += shifts.col_shift[col_idx];
+            }
+
+            // Draw the tab indicator on top. On screen captures, leave it out if any of its tabs
+            // is hidden, since it would show that the tab exists.
+            let has_hidden_tab = ctx.target.is_capture()
+                && col.tiles.iter().any(|tile| {
+                    let rules = tile.window().rules();
+                    ctx.target
+                        .should_hide(rules.block_out_from, rules.block_out_style)
+                });
+            if !has_hidden_tab {
                 let pos = col_pos.to_physical_precise_round(scale).to_logical(scale);
                 col.tab_indicator
                     .render(ctx.renderer, pos, &mut |elem| push(elem.into()));
             }
 
-            for (tile, tile_off, visible) in col.tiles_in_render_order() {
-                let tile_pos = col_pos + tile_off + tile.render_offset();
+            // Tile indices in render order, matching tiles_in_render_order().
+            let active_tile = col.active_tile_idx;
+            let tile_order = iter::once(active_tile)
+                .chain(0..active_tile)
+                .chain(active_tile + 1..col.tiles.len());
+
+            for ((tile, tile_off, visible), tile_idx) in
+                zip(col.tiles_in_render_order(), tile_order)
+            {
+                let mut tile_pos = col_pos + tile_off + tile.render_offset();
+                if let Some(shifts) = &shifts {
+                    tile_pos.y += shifts.tile_shift[col_idx][tile_idx];
+                }
                 // Round to physical pixels.
                 let tile_pos = tile_pos.to_physical_precise_round(scale).to_logical(scale);
 

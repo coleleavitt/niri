@@ -630,6 +630,8 @@ pub enum BlockOutStyle {
     Solid,
     /// Draw nothing at all, as if the surface (with its decorations) didn't exist.
     Invisible,
+    /// Like `Invisible`, and also close the gap the window leaves in the scrolling layout.
+    Collapse,
 }
 
 #[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]

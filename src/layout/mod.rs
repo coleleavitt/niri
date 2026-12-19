@@ -245,6 +245,11 @@ pub trait LayoutElement {
     fn set_bounds(&self, bounds: Size<i32, Logical>);
     fn is_ignoring_opacity_window_rule(&self) -> bool;
 
+    /// Whether to draw an indicator that this window is hidden from a running screen capture.
+    fn shows_capture_indicator(&self) -> bool {
+        false
+    }
+
     fn is_urgent(&self) -> bool;
 
     fn configure_intent(&self) -> ConfigureIntent;
@@ -5024,6 +5029,17 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn has_window(&self, window: &W::Id) -> bool {
         self.windows().any(|(_, win)| win.id() == window)
+    }
+
+    /// How far a window is moved on this render target because collapsed windows give up their
+    /// space; `None` if it isn't moved.
+    pub fn collapse_shift_for_window(
+        &self,
+        window: &W::Id,
+        target: crate::render_helpers::RenderTarget,
+    ) -> Option<Point<f64, Logical>> {
+        self.workspaces()
+            .find_map(|(_, _, ws)| ws.collapse_shift(window, target))
     }
 
     pub fn is_overview_open(&self) -> bool {
