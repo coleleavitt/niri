@@ -201,6 +201,14 @@ impl MappedLayer {
 
         let surface = self.surface.wl_surface();
 
+        // Invisible block-out: skip the surface, its shadow and its background effects.
+        if ctx
+            .target
+            .should_hide(self.rules.block_out_from, self.rules.block_out_style)
+        {
+            return;
+        }
+
         let should_block_out = ctx.target.should_block_out(self.rules.block_out_from);
         if should_block_out {
             // Round to physical pixels.

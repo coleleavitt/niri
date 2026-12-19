@@ -1,7 +1,7 @@
 use std::ptr;
 
 use anyhow::{bail, ensure, Context as _};
-use niri_config::BlockOutFrom;
+use niri_config::{BlockOutFrom, BlockOutStyle};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer, Fourcc};
 use smithay::backend::renderer::damage::OutputDamageTracker;
@@ -123,6 +123,16 @@ impl RenderTarget {
             Some(BlockOutFrom::Screencast) => self == RenderTarget::Screencast,
             Some(BlockOutFrom::ScreenCapture) => self != RenderTarget::Output,
         }
+    }
+
+    /// Whether a blocked-out surface should be omitted entirely (rather than drawn as a solid
+    /// rectangle) for this target.
+    pub fn should_hide(
+        self,
+        block_out_from: Option<BlockOutFrom>,
+        block_out_style: BlockOutStyle,
+    ) -> bool {
+        block_out_style == BlockOutStyle::Invisible && self.should_block_out(block_out_from)
     }
 }
 

@@ -119,6 +119,7 @@ impl TestWindow {
                         contents_with_blocked_out_bg: None,
                         blocked_out_contents: Vec::new(),
                         block_out_from: None,
+                        block_out_style: Default::default(),
                         size: self.0.bbox.get().size.to_f64(),
                         texture: OnceCell::new(),
                         texture_with_blocked_out_bg: Default::default(),

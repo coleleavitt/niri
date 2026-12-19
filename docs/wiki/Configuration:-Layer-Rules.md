@@ -20,6 +20,7 @@ layer-rule {
     opacity 0.5
     block-out-from "screencast"
     // block-out-from "screen-capture"
+    block-out-style "invisible"
 
     shadow {
         on
@@ -126,6 +127,23 @@ layer-rule {
     match namespace="^notifications$"
 
     block-out-from "screencast"
+}
+```
+
+#### `block-out-style`
+
+<sup>Since: next release</sup>
+
+Set to `"invisible"` to leave the surface (with its shadow, popups and background effects) out entirely where it is blocked out, instead of drawing a solid black rectangle.
+The default is `"solid"`.
+See the [`block-out-style` window rule](./Configuration:-Window-Rules.md#block-out-style).
+
+```kdl
+layer-rule {
+    match namespace="^notifications$"
+
+    block-out-from "screencast"
+    block-out-style "invisible"
 }
 ```
 

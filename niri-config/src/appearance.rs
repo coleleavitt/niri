@@ -622,6 +622,16 @@ pub enum BlockOutFrom {
     ScreenCapture,
 }
 
+/// How a blocked-out surface looks on the render targets it is blocked out from.
+#[derive(knuffel::DecodeScalar, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum BlockOutStyle {
+    /// Draw a solid black rectangle in place of the surface.
+    #[default]
+    Solid,
+    /// Draw nothing at all, as if the surface (with its decorations) didn't exist.
+    Invisible,
+}
+
 #[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
 pub struct BorderRule {
     #[knuffel(child)]

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use anyhow::Context as _;
 use glam::{Mat3, Vec2};
-use niri_config::BlockOutFrom;
+use niri_config::{BlockOutFrom, BlockOutStyle};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::utils::{
     Relocate, RelocateRenderElement, RescaleRenderElement,
@@ -36,7 +36,10 @@ pub struct ClosingWindow {
     buffer_with_blocked_out_bg: Option<TextureBuffer<GlesTexture>>,
 
     /// Blocked-out contents of the window.
-    blocked_out_buffer: TextureBuffer<GlesTexture>,
+    ///
+    /// `None` if the window is blocked out invisibly, in which case nothing is drawn where it is
+    /// blocked out.
+    blocked_out_buffer: Option<TextureBuffer<GlesTexture>>,
 
     /// Where the window should be blocked out from.
     block_out_from: Option<BlockOutFrom>,
@@ -139,8 +142,14 @@ impl ClosingWindow {
                 (None, Point::default())
             };
         let (blocked_out_buffer, blocked_out_buffer_offset) =
-            render_to_texture(snapshot.blocked_out_contents)
-                .context("error rendering blocked-out contents")?;
+            if snapshot.block_out_style == BlockOutStyle::Invisible {
+                // Nothing to render; also, the contents are empty.
+                (None, Point::default())
+            } else {
+                let (buffer, offset) = render_to_texture(snapshot.blocked_out_contents)
+                    .context("error rendering blocked-out contents")?;
+                (Some(buffer), offset)
+            };
 
         Ok(Self {
             buffer,
@@ -181,9 +190,13 @@ impl ClosingWindow {
         ctx: RenderCtx<GlesRenderer>,
         view_rect: Rectangle<f64, Logical>,
         scale: Scale<f64>,
-    ) -> ClosingWindowRenderElement {
+    ) -> Option<ClosingWindowRenderElement> {
         let (buffer, offset) = if ctx.target.should_block_out(self.block_out_from) {
-            (&self.blocked_out_buffer, self.blocked_out_buffer_offset)
+            // Invisible block-out has no buffer: draw nothing.
+            (
+                self.blocked_out_buffer.as_ref()?,
+                self.blocked_out_buffer_offset,
+            )
         } else if ctx.target != RenderTarget::Output && self.buffer_with_blocked_out_bg.is_some() {
             (
                 self.buffer_with_blocked_out_bg.as_ref().unwrap(),
@@ -215,7 +228,7 @@ impl ClosingWindow {
                     Relocate::Relative,
                 );
 
-                return elem.into();
+                return Some(elem.into());
             }
             AnimationState::Animating(anim) => anim,
         };
@@ -250,25 +263,27 @@ impl ClosingWindow {
             let geo_to_tex =
                 Mat3::from_translation(-tex_loc / tex_size) * Mat3::from_scale(geo_size / tex_size);
 
-            return ShaderRenderElement::new(
-                ProgramType::Close,
-                view_rect.size,
-                None,
-                scale.x as f32,
-                1.,
-                Rc::new([
-                    mat3_uniform("niri_input_to_geo", input_to_geo),
-                    Uniform::new("niri_geo_size", geo_size.to_array()),
-                    mat3_uniform("niri_geo_to_tex", geo_to_tex),
-                    Uniform::new("niri_progress", progress as f32),
-                    Uniform::new("niri_clamped_progress", clamped_progress as f32),
-                    Uniform::new("niri_random_seed", self.random_seed),
-                ]),
-                HashMap::from([(String::from("niri_tex"), buffer.texture().clone())]),
-                Kind::Unspecified,
-            )
-            .with_location(Point::from((0., 0.)))
-            .into();
+            return Some(
+                ShaderRenderElement::new(
+                    ProgramType::Close,
+                    view_rect.size,
+                    None,
+                    scale.x as f32,
+                    1.,
+                    Rc::new([
+                        mat3_uniform("niri_input_to_geo", input_to_geo),
+                        Uniform::new("niri_geo_size", geo_size.to_array()),
+                        mat3_uniform("niri_geo_to_tex", geo_to_tex),
+                        Uniform::new("niri_progress", progress as f32),
+                        Uniform::new("niri_clamped_progress", clamped_progress as f32),
+                        Uniform::new("niri_random_seed", self.random_seed),
+                    ]),
+                    HashMap::from([(String::from("niri_tex"), buffer.texture().clone())]),
+                    Kind::Unspecified,
+                )
+                .with_location(Point::from((0., 0.)))
+                .into(),
+            );
         }
 
         let elem = TextureRenderElement::from_texture_buffer(
@@ -297,6 +312,6 @@ impl ClosingWindow {
             Relocate::Relative,
         );
 
-        elem.into()
+        Some(elem.into())
     }
 }

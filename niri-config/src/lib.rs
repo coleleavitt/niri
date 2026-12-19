@@ -1030,6 +1030,7 @@ mod tests {
             layer-rule {
                 match namespace="^notifications$"
                 block-out-from "screencast"
+                block-out-style "invisible"
             }
 
             binds {
@@ -2051,6 +2052,7 @@ mod tests {
                     clip_to_geometry: None,
                     baba_is_float: None,
                     block_out_from: None,
+                    block_out_style: None,
                     variable_refresh_rate: None,
                     default_column_display: Some(
                         Tabbed,
@@ -2105,6 +2107,9 @@ mod tests {
                     opacity: None,
                     block_out_from: Some(
                         Screencast,
+                    ),
+                    block_out_style: Some(
+                        Invisible,
                     ),
                     shadow: ShadowRule {
                         off: false,

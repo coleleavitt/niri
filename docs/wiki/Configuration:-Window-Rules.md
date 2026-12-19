@@ -54,6 +54,7 @@ window-rule {
     opacity 0.5
     block-out-from "screencast"
     // block-out-from "screen-capture"
+    block-out-style "invisible"
     variable-refresh-rate true
     default-column-display "tabbed"
     default-floating-position x=100 y=200 relative-to="bottom-left"
@@ -594,6 +595,29 @@ window-rule {
 >
 > This is because window title (and app ID) are not double-buffered in the Wayland protocol, so they are not tied to specific window contents.
 > There's no robust way for Firefox to synchronize visibly showing a different tab and changing the window title.
+
+#### `block-out-style`
+
+<sup>Since: next release</sup>
+
+Controls how a window looks where `block-out-from` hides it.
+
+- `"solid"` (the default) draws a solid black rectangle in place of the window.
+- `"invisible"` draws nothing at all: the window, its popups, border, focus ring, shadow and background effects are all left out, and so is its thumbnail in the recent windows switcher.
+Whatever is behind the window (usually the wallpaper) shows through instead.
+
+```kdl
+window-rule {
+    match app-id=r#"^org\.keepassxc\.KeePassXC$"#
+
+    block-out-from "screencast"
+    block-out-style "invisible"
+}
+```
+
+> [!NOTE]
+> An invisible window still takes up its space in the layout, so viewers will see an empty gap where a tiled window is.
+> In a tabbed column, its tab indicator is still drawn.
 
 #### `on-xdg-activate`
 

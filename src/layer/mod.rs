@@ -1,6 +1,8 @@
 use niri_config::layer_rule::{LayerRule, Match};
 use niri_config::utils::MergeWith as _;
-use niri_config::{BackgroundEffect, BlockOutFrom, CornerRadius, ResolvedPopupsRules, ShadowRule};
+use niri_config::{
+    BackgroundEffect, BlockOutFrom, BlockOutStyle, CornerRadius, ResolvedPopupsRules, ShadowRule,
+};
 use smithay::desktop::LayerSurface;
 use smithay::wayland::shell::wlr_layer::Layer;
 
@@ -15,6 +17,9 @@ pub struct ResolvedLayerRules {
 
     /// Whether to block out this layer surface from certain render targets.
     pub block_out_from: Option<BlockOutFrom>,
+
+    /// How to draw this layer surface where it is blocked out.
+    pub block_out_style: BlockOutStyle,
 
     /// Shadow overrides.
     pub shadow: ShadowRule,
@@ -65,6 +70,9 @@ impl ResolvedLayerRules {
             }
             if let Some(x) = rule.block_out_from {
                 resolved.block_out_from = Some(x);
+            }
+            if let Some(x) = rule.block_out_style {
+                resolved.block_out_style = x;
             }
             if let Some(x) = rule.geometry_corner_radius {
                 resolved.geometry_corner_radius = Some(x);

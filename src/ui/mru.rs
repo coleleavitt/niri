@@ -1595,6 +1595,15 @@ impl Inner {
 
             let config = &config.recent_windows;
 
+            // Leave no trace of invisibly blocked-out windows, not even an empty thumbnail frame.
+            let rules = mapped.rules();
+            if ctx
+                .target
+                .should_hide(rules.block_out_from, rules.block_out_style)
+            {
+                continue;
+            }
+
             let is_active = Some(id) == current_id;
             thumbnail.render(ctx.r(), config, mapped, geo, scale, is_active, bob_y, push);
         }

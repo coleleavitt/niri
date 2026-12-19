@@ -380,6 +380,10 @@ window-rule {
 
     // Use this instead if you want them visible on third-party screenshot tools.
     // block-out-from "screencast"
+
+    // Uncomment this to hide them completely (including borders and shadows)
+    // instead of drawing a black rectangle in their place.
+    // block-out-style "invisible"
 }
 
 // Example: enable rounded corners for all windows.

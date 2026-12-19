@@ -1,4 +1,6 @@
-use crate::appearance::{BackgroundEffectRule, BlockOutFrom, CornerRadius, ShadowRule};
+use crate::appearance::{
+    BackgroundEffectRule, BlockOutFrom, BlockOutStyle, CornerRadius, ShadowRule,
+};
 use crate::utils::RegexEq;
 use crate::window_rule::PopupsRule;
 
@@ -13,6 +15,8 @@ pub struct LayerRule {
     pub opacity: Option<f32>,
     #[knuffel(child, unwrap(argument))]
     pub block_out_from: Option<BlockOutFrom>,
+    #[knuffel(child, unwrap(argument))]
+    pub block_out_style: Option<BlockOutStyle>,
     #[knuffel(child, default)]
     pub shadow: ShadowRule,
     #[knuffel(child)]

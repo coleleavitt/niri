@@ -1362,6 +1362,19 @@ impl<W: LayoutElement> Tile<W> {
     ) {
         let _span = tracy_client::span!("Tile::render");
 
+        // Invisible block-out: skip the whole tile (window, popups, border, focus ring, shadow and
+        // background effects) so that it looks like the window isn't there at all.
+        //
+        // This must come before set_offscreen_data() so that a screencast render doesn't clear
+        // the data set by the preceding output render.
+        let rules = self.window.rules();
+        if ctx
+            .target
+            .should_hide(rules.block_out_from, rules.block_out_style)
+        {
+            return;
+        }
+
         let scale = Scale::from(self.scale);
 
         let tile_alpha = self
@@ -1553,6 +1566,7 @@ impl<W: LayoutElement> Tile<W> {
             contents_with_blocked_out_bg,
             blocked_out_contents,
             block_out_from: self.window.rules().block_out_from,
+            block_out_style: self.window.rules().block_out_style,
             size: self.animated_tile_size(),
             texture: Default::default(),
             texture_with_blocked_out_bg: Default::default(),
